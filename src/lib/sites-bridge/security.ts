@@ -56,7 +56,7 @@ export async function handleBridge(request: Request, env: Env, deps: { now?: () 
   if (!ID.test(service) || !ID.test(coach) || !/^\d{10}$/.test(timestamp) || !NONCE.test(nonce) || !HEX.test(signature)) return reply(401, "UNAUTHORIZED");
   if (Math.abs(Math.floor((deps.now?.() ?? Date.now()) / 1000) - Number(timestamp)) > 60) return reply(401, "UNAUTHORIZED");
   if (service !== c.service || !c.coaches.includes(coach)) return reply(403, "FORBIDDEN");
-  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return reply(415, "INVALID_CONTENT_TYPE");
+  if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") return reply(415, "INVALID_CONTENT_TYPE");
   const reader = request.body?.getReader();
   if (!reader) return reply(400, "INVALID_REQUEST");
   const chunks: Uint8Array[] = [];
