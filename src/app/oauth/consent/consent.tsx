@@ -1,26 +1,30 @@
 "use client";
 import { createClient } from "@supabase/supabase-js";
-import { approvedCallback } from "../../../lib/mcp/bootstrap";
 import { useState, type FormEvent } from "react";
 
 type Details = { name: string; redirect: string; scope: string };
-export default function Consent({authorizationId,url,publishableKey,clientId,callback}: {authorizationId:string;url:string;publishableKey:string;clientId:string;callback:string}) {
+export default function Consent({authorizationId,url,publishableKey}: {authorizationId:string;url:string;publishableKey:string}) {
   const [client] = useState(() => createClient(url,publishableKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}));
   const [email,setEmail] = useState("");
   const [password,setPassword] = useState("");
   const [details,setDetails] = useState<Details|null>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
+  async function serverAction(action:string) {
+    const session=await client.auth.getSession();
+    if(!session.data.session?.access_token) throw new Error();
+    const res=await fetch("/api/oauth/consent",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.data.session.access_token},body:JSON.stringify({authorizationId,action}),cache:"no-store"});
+    if(!res.ok) throw new Error();
+    return await res.json();
+  }
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError("");
     try {
       const result = await client.auth.signInWithPassword({email,password});
       setPassword("");
       if (result.error || !result.data.user || result.data.user.is_anonymous) throw new Error();
-      const response = await client.auth.oauth.getAuthorizationDetails(authorizationId);
-      const data = response.data;
-      if (response.error || !data || !("authorization_id" in data) || data.client.id !== clientId || !approvedCallback(data.redirect_uri,callback)) throw new Error();
-      setDetails({name:data.client.name ?? "星座副業報告查詢",redirect:data.redirect_uri,scope:data.scope ?? ""});
+      const data=await serverAction("details");
+      setDetails({name:data.name,redirect:data.redirect,scope:data.scope});
     } catch { setPassword(""); setError("登入或授權請求無效，請重新由 ChatGPT 開始連線。"); }
     finally { setBusy(false); }
   }
@@ -28,12 +32,8 @@ export default function Consent({authorizationId,url,publishableKey,clientId,cal
     if (!details || busy) return;
     setBusy(true); setError("");
     try {
-      const result = approve ? await client.auth.oauth.approveAuthorization(authorizationId,{skipBrowserRedirect:true}) : await client.auth.oauth.denyAuthorization(authorizationId,{skipBrowserRedirect:true});
-      if(result.error || !result.data?.redirect_url) throw new Error();
-      const target = new URL(result.data.redirect_url);
-      const expected = new URL(details.redirect);
-      if(target.protocol !== "https:" || target.origin !== expected.origin || target.pathname !== expected.pathname) throw new Error();
-      window.location.assign(target.href);
+      const result=await serverAction(approve?"approve":"deny");
+      window.location.assign(result.redirect);
     } catch {setError("無法完成授權，請重新由 ChatGPT 開始連線。");setBusy(false);}
   }
   return <main style={{maxWidth:480,margin:"40px auto",padding:24}}>
