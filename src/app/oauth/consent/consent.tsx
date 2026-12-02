@@ -1,9 +1,10 @@
 "use client";
 import { createClient } from "@supabase/supabase-js";
+import { approvedCallback } from "../../../lib/mcp/bootstrap";
 import { useState, type FormEvent } from "react";
 
 type Details = { name: string; redirect: string; scope: string };
-export default function Consent({authorizationId,url,publishableKey,clientId}: {authorizationId:string;url:string;publishableKey:string;clientId:string}) {
+export default function Consent({authorizationId,url,publishableKey,clientId,callback}: {authorizationId:string;url:string;publishableKey:string;clientId:string;callback:string}) {
   const [client] = useState(() => createClient(url,publishableKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}));
   const [email,setEmail] = useState("");
   const [password,setPassword] = useState("");
@@ -18,7 +19,7 @@ export default function Consent({authorizationId,url,publishableKey,clientId}: {
       if (result.error || !result.data.user || result.data.user.is_anonymous) throw new Error();
       const response = await client.auth.oauth.getAuthorizationDetails(authorizationId);
       const data = response.data;
-      if (response.error || !data || !("authorization_id" in data) || data.client.id !== clientId) throw new Error();
+      if (response.error || !data || !("authorization_id" in data) || data.client.id !== clientId || !approvedCallback(data.redirect_uri,callback)) throw new Error();
       setDetails({name:data.client.name ?? "星座副業報告查詢",redirect:data.redirect_uri,scope:data.scope ?? ""});
     } catch { setPassword(""); setError("登入或授權請求無效，請重新由 ChatGPT 開始連線。"); }
     finally { setBusy(false); }
