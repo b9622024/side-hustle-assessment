@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+// Next.js supplies this marker during its build; isolate it in this Node-only test.
+vi.mock("server-only", () => ({}));
 import { POST } from "../src/app/api/assessments/route";
 
 const originalUrl = process.env.SUPABASE_URL;
