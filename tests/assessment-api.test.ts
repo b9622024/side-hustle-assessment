@@ -25,6 +25,7 @@ describe("assessment API", () => {
         birthDate: "1989-01-17",
         birthPlace: "台南市",
         businessStatus: "ACTIVE",
+        diagnostic: { motivationCode: "SIDE_HUSTLE_STUCK", currentStatusV2: "IN_PROGRESS", bottleneckAnswers: ["TRAFFIC"] },
         answers: { Q1: "C", Q2: "A", Q3: "C", Q4: "C", Q5: "C", Q6: "B", Q7: "A", Q8: "C", Q9: "A", Q10: "C" },
       }),
     });
