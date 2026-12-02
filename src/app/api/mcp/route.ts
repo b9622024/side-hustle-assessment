@@ -2,6 +2,7 @@ import { getSupabaseAdmin } from "../../../lib/supabase/admin";
 import { getCoachAssessment } from "../../../lib/coach/data";
 import { buildFullAssessmentJson } from "../../../report/build-coach-export";
 import { handleMcp } from "../../../lib/mcp/protocol";
+import { parseOAuthPayload } from "../../../lib/mcp/token";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,6 +14,8 @@ export async function POST(request: Request) {
   if (origin && origin !== "https://chatgpt.com" && origin !== "https://side-hustle-assessment.vercel.app") return new Response(null, { status: 403 });
   return handleMcp(request, {
     authorize: async (token) => {
+      const payload = parseOAuthPayload(token);
+      if (!payload) return "unauthenticated";
       // Individual accounts only. No fallback to the shared coach password or report ID.
       const allowed = (process.env.MCP_COACH_USER_IDS ?? "").split(",").map(x => x.trim()).filter(Boolean);
       if (!allowed.length) return "forbidden";
@@ -20,10 +23,9 @@ export async function POST(request: Request) {
       if (error || !data.user || data.user.is_anonymous) return "unauthenticated";
       if (!allowed.includes(data.user.id)) return "forbidden";
       // Only OAuth tokens intended for the configured client may reach the report loader.
-      const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
       const expectedClient = process.env.MCP_OAUTH_CLIENT_ID;
       const expectedAudience = process.env.MCP_OAUTH_AUDIENCE;
-      const audience = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+      const audience: unknown[] = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
       if (!expectedClient || !expectedAudience || payload.client_id !== expectedClient || !audience.includes(expectedAudience)) return "forbidden";
       return "coach";
     },
