@@ -2,7 +2,7 @@ import { getSupabaseAdmin } from "../../../lib/supabase/admin";
 import { getCoachAssessment } from "../../../lib/coach/data";
 import { buildFullAssessmentJson } from "../../../report/build-coach-export";
 import { handleMcp } from "../../../lib/mcp/protocol";
-import { parseOAuthPayload } from "../../../lib/mcp/token";
+import { authorizeCoach } from "../../../lib/mcp/authorization";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,22 +17,16 @@ export async function POST(request: Request) {
   if (!resource || !resource.startsWith("https://") || !resource.endsWith("/api/mcp")) return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
   const metadata = new URL("/.well-known/oauth-protected-resource/api/mcp", resource).href;
   return handleMcp(request, {
-    authorize: async (token) => {
-      const payload = parseOAuthPayload(token);
-      if (!payload || typeof payload.exp !== "number" || payload.exp <= Date.now()/1000 || payload.iss !== `${process.env.SUPABASE_URL?.replace(/\/$/, "")}/auth/v1` || payload.role !== "authenticated") return "unauthenticated";
-      // Individual accounts only. No fallback to the shared coach password or report ID.
-      const allowed = (process.env.MCP_COACH_USER_IDS ?? "").split(",").map(x => x.trim()).filter(Boolean);
-      if (!allowed.length) return "forbidden";
-      const { data, error } = await getSupabaseAdmin().auth.getUser(token);
-      if (error || !data.user || data.user.is_anonymous) return "unauthenticated";
-      if (payload.sub !== data.user.id || !allowed.includes(data.user.id)) return "forbidden";
-      // Only OAuth tokens intended for the configured client may reach the report loader.
-      const expectedClient = process.env.MCP_OAUTH_CLIENT_ID;
-      const expectedAudience = process.env.MCP_OAUTH_AUDIENCE;
-      const audience: unknown[] = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-      if (!expectedClient || !expectedAudience || expectedAudience !== resource || payload.client_id !== expectedClient || !audience.includes(expectedAudience)) return "forbidden";
-      return "coach";
-    },
+    authorize: (token) => authorizeCoach(token, {
+      issuer: process.env.SUPABASE_URL ? process.env.SUPABASE_URL.replace(/\/$/, "") + "/auth/v1" : "",
+      resource,
+      audience: process.env.MCP_OAUTH_AUDIENCE ?? "",
+      clientId: process.env.MCP_OAUTH_CLIENT_ID ?? "",
+      coachIds: (process.env.MCP_COACH_USER_IDS ?? "").split(",").map(x => x.trim()).filter(Boolean),
+    }, async (jwt) => {
+      const { data, error } = await getSupabaseAdmin().auth.getUser(jwt);
+      return error ? null : data.user;
+    }),
     load: async (id) => {
       try { return buildFullAssessmentJson(await getCoachAssessment(id)); }
       catch (error) {
