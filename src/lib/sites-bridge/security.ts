@@ -8,14 +8,14 @@ const HEX = /^[a-f0-9]{64}$/;
 const NONCE = /^[a-f0-9]{32}$/;
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 type Env = Record<string, string | undefined>;
-type Config = { secret: string; service: string; coaches: string[];  };
+type Config = { secret: string; service: string; coaches: string[]; realReports: boolean };
 export function config(env: Env): Config | null {
-  if (env.VERCEL_ENV !== "preview" || env.SITES_BRIDGE_ENABLED !== "true" || env.SITES_BRIDGE_REAL_REPORTS_ENABLED === "true") return null;
+  if (!["preview", "production"].includes(env.VERCEL_ENV ?? "") || env.SITES_BRIDGE_ENABLED !== "true") return null;
   const secret = env.SITES_BRIDGE_HMAC_SECRET ?? "";
   const service = env.SITES_BRIDGE_SERVICE_ID ?? "";
   const coaches = (env.SITES_BRIDGE_COACH_IDS ?? "").split(",").map(x => x.trim()).filter(Boolean);
   if (!HEX.test(secret) || !ID.test(service) || !coaches.length || coaches.some(x => !ID.test(x))) return null;
-  return { secret, service, coaches };
+  return { secret, service, coaches, realReports: env.SITES_BRIDGE_REAL_REPORTS_ENABLED === "true" };
 }
 export function canonical(service: string, coach: string, timestamp: string, nonce: string, body: Uint8Array) {
   return ["sites-bridge-v1", "POST", PATH, service, coach, timestamp, nonce, createHash("sha256").update(body).digest("hex")].join("\n");
@@ -30,7 +30,12 @@ export async function claimNonce(c: Config, nonce: string, rpc: (hash: string) =
   return data;
 }
 function reply(status: number, code: string) { return Response.json({ error: code }, { status, headers }); }
-export async function handleBridge(request: Request, env: Env, deps: { now?: () => number; claim: (c: Config, nonce: string) => Promise<boolean>; fixture: () => unknown }) {
+export async function handleBridge(request: Request, env: Env, deps: {
+  now?: () => number;
+  claim: (c: Config, nonce: string) => Promise<boolean>;
+  fixture: () => unknown;
+  load?: (reportId: string) => Promise<unknown | null>;
+}) {
   const c = config(env);
   if (!c) return reply(503, "BRIDGE_DISABLED");
   const url = new URL(request.url);
@@ -66,7 +71,13 @@ export async function handleBridge(request: Request, env: Env, deps: { now?: () 
   try {
     if (!await deps.claim(c, nonce)) return reply(409, "REPLAY_REJECTED");
   } catch { return reply(503, "NONCE_STORE_UNAVAILABLE"); }
-  // Preview fixture only. No customer database access is wired into this release.
-  if (input.report_id !== FIXTURE_ID) return reply(404, "REPORT_NOT_FOUND");
-  return Response.json(deps.fixture(), { headers });
+  if (input.report_id === FIXTURE_ID) return Response.json(deps.fixture(), { headers });
+  if (!c.realReports) return reply(404, "REPORT_NOT_FOUND");
+  if (!deps.load) return reply(503, "BRIDGE_DISABLED");
+  try {
+    const report = await deps.load(input.report_id);
+    return report === null ? reply(404, "REPORT_NOT_FOUND") : Response.json(report, { headers });
+  } catch {
+    return reply(503, "REPORT_LOOKUP_UNAVAILABLE");
+  }
 }
