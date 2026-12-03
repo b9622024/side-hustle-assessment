@@ -7,7 +7,7 @@ function request(opts: { coach?:string; service?:string; timestamp?:string; nonc
   const coach=opts.coach??"coach1", service=opts.service??"test-service", timestamp=opts.timestamp??String(now/1000), nonce=opts.nonce??"b".repeat(32), body=opts.body??JSON.stringify({report_id:FIXTURE_ID});
   return new Request("https://preview.example.com"+PATH+(opts.query??""), {method:"POST",body,headers:{"content-type":opts.contentType??"application/json","x-sites-coach":coach,"x-sites-service":service,"x-sites-timestamp":timestamp,"x-sites-nonce":nonce,"x-sites-signature":opts.signature??sign(secret,canonical(service,coach,timestamp,nonce,Buffer.from(body))),...(opts.origin?{origin:opts.origin}:{})}});
 }
-function deps() { return {now:()=>now,claim:vi.fn(async()=>true),fixture:vi.fn(()=>({report_meta:{synthetic:true}})),load:vi.fn(async(id:string)=>({report_meta:{report_id:id}}))}; }
+function deps() { return {now:()=>now,claim:vi.fn(async()=>true),fixture:vi.fn(()=>({report_meta:{synthetic:true}})),load:vi.fn(async(id:string): Promise<{report_meta:{report_id:string}} | null> => ({report_meta:{report_id:id}}))}; }
 describe("Sites bridge",()=>{
  it("returns fixture and no-store in preview",async()=>{const d=deps();const r=await handleBridge(request(),env,d);expect(r.status).toBe(200);expect(r.headers.get("cache-control")).toContain("no-store");expect(await r.json()).toEqual({report_meta:{synthetic:true}});});
  it("returns fixture in production without weakening authentication",async()=>{const d=deps();const r=await handleBridge(request(),{...env,VERCEL_ENV:"production",SITES_BRIDGE_REAL_REPORTS_ENABLED:"true"},d);expect(r.status).toBe(200);expect(d.load).not.toHaveBeenCalled();});
