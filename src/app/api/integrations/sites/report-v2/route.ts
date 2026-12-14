@@ -1,9 +1,9 @@
 import {
   handleBridgeV2, FIXTURE_ID, claimNonceV2,
-} from "../../../../../../lib/sites-bridge/security-v2";
-import { getSupabaseAdmin } from "../../../../../../lib/supabase/admin";
-import { getCoachAssessment } from "../../../../../../lib/coach/data";
-import { buildFullAssessmentJson } from "../../../../../../report/build-coach-export";
+} from "../../../../../lib/sites-bridge/security-v2";
+import { getSupabaseAdmin } from "../../../../../lib/supabase/admin";
+import { getCoachAssessment } from "../../../../../lib/coach/data";
+import { buildFullAssessmentJson } from "../../../../../report/build-coach-export";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
